@@ -10,6 +10,10 @@ class Spoofer : IXposedHookLoadPackage {
     override fun handleLoadPackage(lpparam: LoadPackageParam) {
         if (lpparam.packageName == null) return
 
+        if (lpparam.packageName == "com.android.systemui") {
+            hookSystemUiTaskbarDisplayType(lpparam)
+        }
+
         try {
             val systemPropertiesClass = XposedHelpers.findClass("android.os.SystemProperties", lpparam.classLoader)
 
@@ -86,6 +90,53 @@ class Spoofer : IXposedHookLoadPackage {
             try {
                 XposedHelpers.findAndHookMethod(semFloatingFeatureClass, "getBoolean", String::class.java, Boolean::class.javaPrimitiveType, semFloatingHookWithDefault)
             } catch (t: Throwable) {}
+        } catch (t: Throwable) {}
+    }
+
+    /**
+     * SystemUI 의 태스크바 상태 계산(NavBarStateManagerImpl.getTaskBarState)은
+     * `configuration.semDisplayDeviceType == 0`(메인 화면) 이거나 태블릿일 때만 태스크바를 허용한다.
+     * 바형 폰의 메인 화면이 커버 화면(0 이 아님)으로 판정되면 태스크바가 막히므로,
+     * 이 계산이 실행되는 동안에만 값을 0 으로 바꿨다가 되돌린다. (기기 유형은 건드리지 않음)
+     */
+    private fun hookSystemUiTaskbarDisplayType(lpparam: LoadPackageParam) {
+        try {
+            val cls = XposedHelpers.findClass(
+                "com.android.systemui.navigationbar.store.NavBarStateManagerImpl", lpparam.classLoader)
+            val cfgField = android.content.res.Configuration::class.java.getField("semDisplayDeviceType")
+
+            val hook = object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    try {
+                        var c: Class<*>? = param.thisObject.javaClass
+                        var ctxField: java.lang.reflect.Field? = null
+                        while (c != null && ctxField == null) {
+                            ctxField = try { c.getDeclaredField("context") } catch (t: Throwable) { null }
+                            c = c.superclass
+                        }
+                        ctxField ?: return
+                        ctxField.isAccessible = true
+                        val ctx = ctxField.get(param.thisObject) as? android.content.Context ?: return
+                        val cfg = ctx.resources.configuration
+                        val old = cfgField.getInt(cfg)
+                        if (old != 0) {
+                            cfgField.setInt(cfg, 0)
+                            param.setObjectExtra("cfg", cfg)
+                            param.setObjectExtra("old", old)
+                        }
+                    } catch (t: Throwable) {}
+                }
+
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    try {
+                        val cfg = param.getObjectExtra("cfg") as? android.content.res.Configuration ?: return
+                        val old = param.getObjectExtra("old") as? Int ?: return
+                        cfgField.setInt(cfg, old)
+                    } catch (t: Throwable) {}
+                }
+            }
+            de.robv.android.xposed.XposedBridge.hookAllMethods(cls, "getTaskBarState", hook)
+            de.robv.android.xposed.XposedBridge.hookAllMethods(cls, "isTaskBarEnabled", hook)
         } catch (t: Throwable) {}
     }
 }
