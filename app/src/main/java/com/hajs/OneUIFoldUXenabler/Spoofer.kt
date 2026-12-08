@@ -13,22 +13,8 @@ class Spoofer : IXposedHookLoadPackage {
         try {
             val systemPropertiesClass = XposedHelpers.findClass("android.os.SystemProperties", lpparam.classLoader)
 
-            val propHookString = object : XC_MethodHook() {
-                override fun afterHookedMethod(param: MethodHookParam) {
-                    val key = param.args[0] as? String ?: return
-                    if (key == "ro.build.characteristics") param.result = "tablet"
-                }
-            }
-            XposedHelpers.findAndHookMethod(systemPropertiesClass, "get", String::class.java, propHookString)
-            XposedHelpers.findAndHookMethod(systemPropertiesClass, "get", String::class.java, String::class.java, propHookString)
-
-            val propHookInt = object : XC_MethodHook() {
-                override fun afterHookedMethod(param: MethodHookParam) {
-                    val key = param.args[0] as? String ?: return
-                    if (key == "ro.build.characteristics") param.result = "tablet"
-                }
-            }
-            XposedHelpers.findAndHookMethod(systemPropertiesClass, "getInt", String::class.java, Int::class.javaPrimitiveType, propHookInt)
+            // 기기 유형(ro.build.characteristics)은 태블릿으로 바꾸지 않는다.
+            // 태스크바는 아래 플로팅 피처(SEC_FLOATING_FEATURE_LAUNCHER_SUPPORT_TASKBAR)만 켜서 활성화한다.
 
             // Hook boolean properties like SEC_FLOATING_FEATURE_LAUNCHER_SUPPORT_TASKBAR and force them to true
             val propHookBoolean = object : XC_MethodHook() {
