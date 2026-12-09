@@ -130,6 +130,8 @@ class Spoofer : IXposedHookLoadPackage {
 
                 override fun afterHookedMethod(param: MethodHookParam) {
                     try {
+                        // 처음 한 번만 태스크바 사용(task_bar) 설정을 켠다. 이후에는 사용자가 설정에서 끄면 그대로 둔다.
+                        enableTaskbarOnce(param.thisObject)
                         // 진단용: 0 = 없음, 1 = 전체 태스크바, 2 = 앱스 버튼만(Semi). 값이 바뀔 때만 기록
                         val r = param.result
                         if (r != lastLogged) {
@@ -147,5 +149,36 @@ class Spoofer : IXposedHookLoadPackage {
             de.robv.android.xposed.XposedBridge.hookAllMethods(cls, "getTaskBarState", hook)
             de.robv.android.xposed.XposedBridge.hookAllMethods(cls, "isTaskBarEnabled", hook)
         } catch (t: Throwable) {}
+    }
+
+    private var enabledChecked = false
+
+    /**
+     * 앱스 버튼만 나오는 Semi 상태(2)는 Global `task_bar` 가 0 일 때 나온다.
+     * 모듈이 처음 적용될 때 한 번만 1 로 바꾸고 표시(foldux_taskbar_enabled)를 남겨 다시는 건드리지 않는다.
+     */
+    private fun enableTaskbarOnce(manager: Any) {
+        if (enabledChecked) return
+        enabledChecked = true
+        try {
+            var c: Class<*>? = manager.javaClass
+            var ctxField: java.lang.reflect.Field? = null
+            while (c != null && ctxField == null) {
+                ctxField = try { c.getDeclaredField("context") } catch (t: Throwable) { null }
+                c = c.superclass
+            }
+            ctxField ?: return
+            ctxField.isAccessible = true
+            val ctx = ctxField.get(manager) as? android.content.Context ?: return
+            val cr = ctx.contentResolver
+            if (android.provider.Settings.Global.getInt(cr, "foldux_taskbar_enabled", 0) == 1) return
+            android.provider.Settings.Global.putInt(cr, "foldux_taskbar_enabled", 1)
+            if (android.provider.Settings.Global.getInt(cr, "task_bar", 0) != 1) {
+                android.provider.Settings.Global.putInt(cr, "task_bar", 1)
+                de.robv.android.xposed.XposedBridge.log("[FoldUX] task_bar was off -> set to 1 (once)")
+            }
+        } catch (t: Throwable) {
+            de.robv.android.xposed.XposedBridge.log("[FoldUX] enableTaskbarOnce failed: $t")
+        }
     }
 }
