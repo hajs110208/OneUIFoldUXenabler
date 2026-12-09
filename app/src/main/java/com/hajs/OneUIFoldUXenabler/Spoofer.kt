@@ -105,6 +105,7 @@ class Spoofer : IXposedHookLoadPackage {
                 "com.android.systemui.navigationbar.store.NavBarStateManagerImpl", lpparam.classLoader)
             val cfgField = android.content.res.Configuration::class.java.getField("semDisplayDeviceType")
 
+            var lastLogged: Any? = null
             val hook = object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     try {
@@ -128,6 +129,14 @@ class Spoofer : IXposedHookLoadPackage {
                 }
 
                 override fun afterHookedMethod(param: MethodHookParam) {
+                    try {
+                        // 진단용: 0 = 없음, 1 = 전체 태스크바, 2 = 앱스 버튼만(Semi). 값이 바뀔 때만 기록
+                        val r = param.result
+                        if (r != lastLogged) {
+                            lastLogged = r
+                            de.robv.android.xposed.XposedBridge.log("[FoldUX] ${param.method.name} -> $r")
+                        }
+                    } catch (t: Throwable) {}
                     try {
                         val cfg = param.getObjectExtra("cfg") as? android.content.res.Configuration ?: return
                         val old = param.getObjectExtra("old") as? Int ?: return
